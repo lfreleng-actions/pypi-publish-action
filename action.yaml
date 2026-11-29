@@ -142,7 +142,7 @@ runs:
     - name: 'Extract project/repository naming'
       id: naming
       # yamllint disable-line rule:line-length
-      uses: lfreleng-actions/build-metadata-action@689e13653176908922b12f85cb93b061c467ba6f  # v0.13.2
+      uses: lfreleng-actions/build-metadata-action@826dc7096ecf46b66b0a01d5c1546368ba928bb1  # v0.13.5
       with:
         path_prefix: "${{ inputs.path_prefix }}"
         # Without a declared type, marker files such as package.json or
