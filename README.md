@@ -236,6 +236,17 @@ The second action above is a modified/forked version of another action:
 
 <!-- markdownlint-enable MD013 -->
 
+## Parser Fuzzing
+
+The harnesses fuzz version and core-metadata parsing, package-index JSON
+and URL validation, and wheel and sdist metadata readers. The seed replay
+test runs without Atheris; to fuzz locally, install Atheris separately and
+run one of:
+
+- `python3 tests/fuzz-version-metadata.py`
+- `python3 tests/fuzz-index-response.py`
+- `python3 tests/fuzz-archive-metadata.py`
+
 ## Python on the Runner
 
 The action needs `python3` on the job's `PATH`; GitHub-hosted runners

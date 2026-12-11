@@ -224,6 +224,10 @@ jobs:
         shell: bash
         run: bash tests/test-compare-release.sh
 
+      - name: 'Replay parser fuzz seeds'
+        shell: bash
+        run: bash tests/test-fuzz-seeds.sh
+
       - name: 'Test retry of the download by name'
         shell: bash
         run: bash tests/test-retry-download.sh
