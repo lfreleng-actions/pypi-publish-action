@@ -87,7 +87,10 @@ def sha256_of(path: Path) -> str:
 
 def check_index_url(index_url: str) -> str:
     """Return index_url without a trailing slash, if its scheme is safe."""
-    parts = urllib.parse.urlsplit(index_url)
+    try:
+        parts = urllib.parse.urlsplit(index_url)
+    except ValueError as exc:
+        raise ReleaseError(f"invalid index URL: {index_url}: {exc}") from exc
     secure = parts.scheme == "https"
     loopback = parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS
     if not parts.hostname or not (secure or loopback):
@@ -192,7 +195,7 @@ def remote_files(
         )
         if not isinstance(filename, str) or not filename:
             raise ReleaseError("index lists a file without a filename")
-        if not isinstance(digest, str) or not _SHA256_RE.match(digest):
+        if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
             raise ReleaseError(f"index lists {filename} without a SHA-256 digest")
         if files.get(filename, digest) != digest:
             raise ReleaseError(f"index lists {filename} with several digests")

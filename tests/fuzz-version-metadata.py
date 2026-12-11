@@ -9,6 +9,7 @@ import importlib.util
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -21,6 +22,27 @@ class VerifyModule(Protocol):
     def parse_metadata(self, path: Path, raw: bytes) -> tuple[str, str]: ...
 
 
+class VersionHarness(Protocol):
+    VERSION_SEEDS: tuple[bytes, ...]
+    METADATA_SEEDS: tuple[bytes, ...]
+
+    def TestOneInput(self, data: bytes) -> None: ...
+
+    def check_version(self, raw: str, expected: str | None = None) -> None: ...
+
+    def check_metadata(
+        self, raw: bytes, expected: tuple[str, str] | None = None
+    ) -> None: ...
+
+    def check_invalid_version(self, raw: str) -> None: ...
+
+    def check_version_result(
+        self, result: object, expected: str | None = None
+    ) -> None: ...
+
+    def check_metadata_result(self, result: object) -> None: ...
+
+
 def _load_module(name: str, path: Path) -> object:
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
@@ -30,8 +52,12 @@ def _load_module(name: str, path: Path) -> object:
     return module
 
 
+def _get_callable(module: object, name: str) -> Callable[..., object]:
+    return cast(Callable[..., object], getattr(module, name))
+
+
 ROOT = Path(__file__).resolve().parents[1]
-VERIFY = cast(
+verify = cast(
     VerifyModule,
     _load_module("verify_distributions", ROOT / "scripts/verify-distributions.py"),
 )
@@ -60,7 +86,7 @@ def check_version_result(result: object, expected: str | None = None) -> None:
         raise AssertionError("version result is not an ASCII string")
     if expected is not None and result != expected:
         raise AssertionError("version result differs from the seeded answer")
-    if VERIFY.canonical_version(result) != result:
+    if verify.canonical_version(result) != result:
         raise AssertionError("version result is not a fixed point")
 
 
@@ -78,20 +104,29 @@ def check_metadata_result(result: object) -> None:
         raise AssertionError("metadata name does not match the ASCII name rule")
     if not isinstance(version, str) or not version.isascii():
         raise AssertionError("metadata version is not an ASCII string")
-    if VERIFY.canonical_version(version) != version:
+    if verify.canonical_version(version) != version:
         raise AssertionError("metadata version is not normalised")
 
 
 def check_version(raw: str, expected: str | None = None) -> None:
-    check_version_result(VERIFY.canonical_version(raw), expected)
+    check_version_result(verify.canonical_version(raw), expected)
 
 
-def check_metadata(raw: bytes) -> None:
+def check_metadata(raw: bytes, expected: tuple[str, str] | None = None) -> None:
     try:
-        result = VERIFY.parse_metadata(Path("metadata"), raw)
-    except VERIFY.DistributionError:
+        result = verify.parse_metadata(Path("metadata"), raw)
+    except verify.DistributionError as exc:
+        if expected is not None:
+            raise AssertionError("valid seeded metadata was rejected") from exc
         return
     check_metadata_result(result)
+    if expected is not None and result != expected:
+        raise AssertionError("metadata differs from its seeded answer")
+
+
+def check_invalid_version(raw: str) -> None:
+    if verify.canonical_version(raw) is not None:
+        raise AssertionError("invalid version was accepted")
 
 
 def TestOneInput(data: bytes) -> None:
@@ -109,15 +144,28 @@ def seed_cases() -> tuple[tuple[str, bytes], ...]:
 def main() -> None:
     import atheris  # type: ignore[import-not-found]  # pyright: ignore[reportMissingModuleSource]
 
+    instrument = cast(
+        Callable[[Callable[..., object]], Callable[..., object]],
+        _get_callable(atheris, "instrument_func"),
+    )
+    for function in (
+        TestOneInput,
+        verify.canonical_version,
+        verify.parse_metadata,
+        _get_callable(verify, "_normalise_number"),
+    ):
+        _ = instrument(function)
     with tempfile.TemporaryDirectory(prefix="fuzz-version-seeds-") as directory:
         seed_dir = Path(directory)
         for index, (_, seed) in enumerate(seed_cases()):
             _ = (seed_dir / f"seed-{index}").write_bytes(seed)
         arguments = list(sys.argv)
+        if not any(argument.startswith("-max_len=") for argument in arguments):
+            arguments.append("-max_len=65536")
         if not any(Path(argument).is_file() for argument in arguments[1:]):
             arguments.append(str(seed_dir))
         _ = atheris.Setup(arguments, TestOneInput)
-        _ = atheris.Fuzz()
+        atheris.Fuzz()
 
 
 if __name__ == "__main__":
